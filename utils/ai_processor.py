@@ -1,252 +1,57 @@
-import os
-import json
-import logging
-from typing import Dict, List, Any, Optional
-from google import genai
-from google.genai import types
+import os, logging
+from groq import Groq
 
 logger = logging.getLogger(__name__)
 
-# Using Gemini 2.5 Flash for AI processing
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
-client = genai.Client(api_key=GEMINI_API_KEY)
+client = Groq(api_key=os.environ.get("GROQ_API_KEY"))
+MODEL  = "llama-3.3-70b-versatile"
 
-def simplify_legal_text(document_text: str) -> Dict[str, Any]:
-    """
-    Simplify legal document text into plain language.
-    
-    Args:
-        document_text: Raw legal document text
-        
-    Returns:
-        Dict containing simplified text, risks, obligations, and key points
-    """
+def _ask(system: str, user: str) -> str:
     try:
-        system_prompt = """
-        You are a legal expert specializing in translating complex legal documents into plain, understandable language.
-        
-        Please analyze the following legal document and provide:
-        1. A simplified version that explains the content in plain English
-        2. Identify key risks and red flags
-        3. List important obligations and responsibilities
-        4. Highlight key points that need attention
-        
-        Please respond in JSON format with these fields:
-        {
-            "simplified_text": "Plain language explanation of the document",
-            "risks": ["List of identified risks and red flags"],
-            "obligations": ["List of obligations and responsibilities"],
-            "key_points": ["List of important points to note"]
-        }
-        """
-        
-        user_prompt = f"Document to analyze:\n{document_text}"
-        
-        response = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=[
-                types.Content(role="user", parts=[types.Part(text=user_prompt)])
+        resp = client.chat.completions.create(
+            model=MODEL,
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user",   "content": user}
             ],
-            config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
-                response_mime_type="application/json"
-            )
+            max_tokens=2048,
+            temperature=0.3,
         )
-        
-        result = json.loads(response.text or '{}')
-        
-        # Format the simplified text with proper HTML formatting
-        if result.get('simplified_text'):
-            result['simplified_text'] = format_text_with_paragraphs(result['simplified_text'])
-        
-        return result
-        
+        return resp.choices[0].message.content.strip()
     except Exception as e:
-        logger.error(f"Error simplifying legal text: {str(e)}")
-        return {
-            "error": f"Failed to simplify document: {str(e)}",
-            "simplified_text": None,
-            "risks": [],
-            "obligations": [],
-            "key_points": []
-        }
+        logger.error(f"Groq API error: {e}")
+        return f"Error: {str(e)}"
 
-def summarize_document(document_text: str) -> Dict[str, Any]:
-    """
-    Generate an executive summary of the legal document.
-    
-    Args:
-        document_text: Raw legal document text
-        
-    Returns:
-        Dict containing summary, risks, obligations, and key points
-    """
-    try:
-        system_prompt = """
-        You are a legal analyst creating executive summaries for business leaders.
-        
-        Please analyze the following legal document and provide:
-        1. A concise executive summary (3-5 paragraphs max)
-        2. Critical risks that need immediate attention
-        3. Key obligations and deadlines
-        4. Important clauses and terms
-        
-        Focus on what a business executive needs to know to make informed decisions.
-        
-        Please respond in JSON format with these fields:
-        {
-            "summary": "Executive summary of the document",
-            "risks": ["List of critical risks"],
-            "obligations": ["List of key obligations and deadlines"],
-            "key_points": ["List of important clauses and terms"]
-        }
-        """
-        
-        user_prompt = f"Document to analyze:\n{document_text}"
-        
-        response = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=[
-                types.Content(role="user", parts=[types.Part(text=user_prompt)])
-            ],
-            config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
-                response_mime_type="application/json"
-            )
-        )
-        
-        result = json.loads(response.text or '{}')
-        
-        # Format the summary with proper HTML formatting
-        if result.get('summary'):
-            result['summary'] = format_text_with_paragraphs(result['summary'])
-        
-        return result
-        
-    except Exception as e:
-        logger.error(f"Error summarizing document: {str(e)}")
-        return {
-            "error": f"Failed to summarize document: {str(e)}",
-            "summary": None,
-            "risks": [],
-            "obligations": [],
-            "key_points": []
-        }
 
-def answer_question(document_text: str, question: str) -> Dict[str, Any]:
-    """
-    Answer specific questions about the legal document.
-    
-    Args:
-        document_text: Raw legal document text
-        question: User's question about the document
-        
-    Returns:
-        Dict containing the answer and related information
-    """
-    try:
-        system_prompt = """
-        You are a legal expert answering questions about a specific legal document.
-        
-        Please provide a comprehensive answer that:
-        1. Directly addresses the question
-        2. References specific sections or clauses if relevant
-        3. Explains any legal implications
-        4. Identifies related risks or considerations
-        5. Suggests next steps if applicable
-        
-        Please respond in JSON format with these fields:
-        {
-            "answer": "Comprehensive answer to the question",
-            "relevant_clauses": ["List of relevant document sections or clauses"],
-            "risks": ["Any risks related to this question"],
-            "recommendations": ["Suggested actions or considerations"]
-        }
-        """
-        
-        user_prompt = f"Document:\n{document_text}\n\nQuestion: {question}"
-        
-        response = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=[
-                types.Content(role="user", parts=[types.Part(text=user_prompt)])
-            ],
-            config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
-                response_mime_type="application/json"
-            )
-        )
-        
-        result = json.loads(response.text or '{}')
-        
-        # Format the answer with proper HTML formatting
-        if result.get('answer'):
-            result['answer'] = format_text_with_paragraphs(result['answer'])
-        
-        return result
-        
-    except Exception as e:
-        logger.error(f"Error answering question: {str(e)}")
-        return {
-            "error": f"Failed to answer question: {str(e)}",
-            "answer": None,
-            "relevant_clauses": [],
-            "risks": [],
-            "recommendations": []
-        }
+def simplify_legal_text(text: str) -> dict:
+    system = """You are a legal expert who explains complex legal documents in simple, plain English.
+Make legal text understandable for a common person with no legal background.
+- Use simple words and short sentences
+- Break down complex clauses one by one
+- Explain what each section means in practice
+- Highlight important obligations or rights
+Format your response with clear headings and bullet points."""
+    result = _ask(system, f"Simplify this legal text:\n\n{text[:8000]}")
+    return {'simplified_text': result}
 
-def format_text_with_paragraphs(text: str) -> str:
-    """
-    Format text with proper HTML paragraph tags for better display.
-    
-    Args:
-        text: Raw text content
-        
-    Returns:
-        str: HTML formatted text
-    """
-    if not text:
-        return ""
-    
-    # Split text into paragraphs and wrap each in <p> tags
-    paragraphs = text.split('\n\n')
-    formatted_paragraphs = []
-    
-    for paragraph in paragraphs:
-        paragraph = paragraph.strip()
-        if paragraph:
-            # Handle bullet points
-            if paragraph.startswith('- ') or paragraph.startswith('• '):
-                lines = paragraph.split('\n')
-                bullet_list = []
-                for line in lines:
-                    line = line.strip()
-                    if line.startswith('- ') or line.startswith('• '):
-                        bullet_list.append(f"<li>{line[2:].strip()}</li>")
-                    elif line and bullet_list:
-                        bullet_list[-1] = bullet_list[-1].replace('</li>', f" {line}</li>")
-                
-                if bullet_list:
-                    formatted_paragraphs.append(f"<ul>{''.join(bullet_list)}</ul>")
-            else:
-                # Regular paragraph
-                formatted_paragraphs.append(f"<p>{paragraph}</p>")
-    
-    return ''.join(formatted_paragraphs)
 
-def validate_gemini_connection() -> bool:
-    """
-    Validate that Gemini API is accessible and working.
-    
-    Returns:
-        bool: True if connection is successful
-    """
-    try:
-        response = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents="Test connection"
-        )
-        return True
-    except Exception as e:
-        logger.error(f"Gemini connection failed: {str(e)}")
-        return False
+def summarize_document(text: str) -> dict:
+    system = """You are a legal analyst. Summarize legal documents clearly with these sections:
+1. **Key Points** — main points as bullet list
+2. **Obligations** — what each party must do
+3. **Rights** — what each party is entitled to
+4. **⚠️ Risk Flags** — anything concerning or unfair
+5. **Hidden Clauses** — easy-to-miss but important parts
+Use plain English. Be specific."""
+    result = _ask(system, f"Summarize this legal document:\n\n{text[:8000]}")
+    return {'summary': result}
+
+
+def answer_question(text: str, question: str) -> dict:
+    system = """You are a legal assistant. Answer questions about legal documents accurately.
+- Base your answer only on the document provided
+- If the answer is not in the document, say so clearly
+- Use simple, plain language
+- Be specific and reference relevant parts of the document"""
+    result = _ask(system, f"Document:\n{text[:7000]}\n\nQuestion: {question}")
+    return {'answer': result}

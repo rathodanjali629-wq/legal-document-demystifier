@@ -1,235 +1,377 @@
-// Legal Document Demystifier - Frontend Interactions
+// =============================================
+// LEGAL DOCUMENT DEMYSTIFIER - script.js
+// Features: Canvas Signature, Typed Signature,
+//           Browser Reminder Notifications
+// =============================================
 
-document.addEventListener('DOMContentLoaded', function() {
-    
-    // Action card selection
-    const actionCards = document.querySelectorAll('.action-card');
-    const actionRadios = document.querySelectorAll('input[name="action"]');
-    const questionInput = document.getElementById('questionInput');
-    const uploadForm = document.getElementById('uploadForm');
-    const submitBtn = document.getElementById('submitBtn');
-    const submitText = document.getElementById('submitText');
+document.addEventListener('DOMContentLoaded', function () {
+
+    // ---- Elements ----
+    const actionCards    = document.querySelectorAll('.action-card');
+    const actionRadios   = document.querySelectorAll('input[name="action"]');
+    const questionInput  = document.getElementById('questionInput');
+    const signerInput    = document.getElementById('signerInput');
+    const submitBtn      = document.getElementById('submitBtn');
+    const submitText     = document.getElementById('submitText');
     const loadingSpinner = document.getElementById('loadingSpinner');
+    const uploadForm     = document.getElementById('uploadForm');
+    const reminderInput  = document.getElementById('reminder_time');
+    const reminderStatus = document.getElementById('reminderStatus');
+    const reminderStatusText = document.getElementById('reminderStatusText');
 
-    // Handle action card clicks
+    // =============================================
+    // ACTION CARD SELECTION
+    // =============================================
     actionCards.forEach(card => {
-        card.addEventListener('click', function() {
+        card.addEventListener('click', function () {
             const action = this.dataset.action;
-            const radio = document.getElementById(action);
-            
-            // Clear previous selections
+
+            // Deselect all cards
             actionCards.forEach(c => c.classList.remove('selected'));
-            
-            // Select current card
             this.classList.add('selected');
-            radio.checked = true;
-            
-            // Show/hide question input
-            if (action === 'question') {
+
+            // Check corresponding radio
+            const radio = document.getElementById(action);
+            if (radio) radio.checked = true;
+
+            // Hide all conditional sections
+            if (questionInput) questionInput.style.display = 'none';
+            if (signerInput)   signerInput.style.display   = 'none';
+
+            // Remove required from hidden inputs
+            const qText = document.getElementById('question_text');
+            if (qText) qText.required = false;
+
+            // Show relevant section
+            if (action === 'question' && questionInput) {
                 questionInput.style.display = 'block';
-                questionInput.querySelector('textarea').required = true;
-                questionInput.scrollIntoView({ behavior: 'smooth' });
-            } else {
-                questionInput.style.display = 'none';
-                questionInput.querySelector('textarea').required = false;
+                if (qText) qText.required = true;
+            } else if (action === 'sign' && signerInput) {
+                signerInput.style.display = 'block';
+                initCanvas(); // Initialize canvas when shown
             }
-            
-            // Update submit button text
-            updateSubmitButtonText(action);
+
+            updateSubmitText(action);
         });
     });
 
-    // Handle radio button changes (for keyboard navigation)
+    // Radio change fallback
     actionRadios.forEach(radio => {
-        radio.addEventListener('change', function() {
+        radio.addEventListener('change', function () {
             if (this.checked) {
                 const card = document.querySelector(`[data-action="${this.value}"]`);
-                if (card) {
-                    card.click();
-                }
+                if (card) card.click();
             }
         });
     });
 
-    // Form submission handling
+    function updateSubmitText(action) {
+        const labels = {
+            simplify:  'Simplify Document',
+            summarize: 'Summarize Document',
+            question:  'Get Answer',
+            sign:      'Sign & Download PDF'
+        };
+        if (submitText) submitText.textContent = labels[action] || 'Process Document';
+    }
+
+    // =============================================
+    // FORM SUBMIT — inject signature data before submit
+    // =============================================
     if (uploadForm) {
-        uploadForm.addEventListener('submit', function(e) {
-            const fileInput = document.getElementById('file');
-            const selectedAction = document.querySelector('input[name="action"]:checked');
-            
-            // Validate file selection
-            if (!fileInput.files.length) {
-                e.preventDefault();
-                showAlert('Please select a file to upload.', 'error');
-                return;
-            }
-            
-            // Validate action selection
-            if (!selectedAction) {
-                e.preventDefault();
-                showAlert('Please select an action.', 'error');
-                return;
-            }
-            
-            // Validate question if Q&A is selected
-            if (selectedAction.value === 'question') {
-                const questionText = document.getElementById('question').value.trim();
-                if (!questionText) {
+        uploadForm.addEventListener('submit', function (e) {
+            const signRadio = document.getElementById('sign');
+            if (signRadio && signRadio.checked) {
+                const sigData = captureSignatureData();
+                if (!sigData) {
                     e.preventDefault();
-                    showAlert('Please enter a question.', 'error');
+                    alert('Please draw or type your signature before submitting.');
                     return;
                 }
-            }
-            
-            // Validate file type
-            const fileName = fileInput.files[0].name.toLowerCase();
-            if (!fileName.endsWith('.pdf') && !fileName.endsWith('.txt')) {
-                e.preventDefault();
-                showAlert('Please select a PDF or TXT file.', 'error');
-                return;
-            }
-            
-            // Validate file size (16MB = 16 * 1024 * 1024 bytes)
-            if (fileInput.files[0].size > 16 * 1024 * 1024) {
-                e.preventDefault();
-                showAlert('File size must be less than 16MB.', 'error');
-                return;
-            }
-            
-            // Show loading state
-            showLoadingState();
-        });
-    }
+                document.getElementById('signature_data').value = sigData;
 
-    // Question form handling (for follow-up questions)
-    const questionForm = document.getElementById('questionForm');
-    if (questionForm) {
-        questionForm.addEventListener('submit', function() {
-            const submitButton = this.querySelector('button[type="submit"]');
-            if (submitButton) {
-                submitButton.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>Processing...';
-                submitButton.disabled = true;
-            }
-        });
-    }
-
-    // Utility functions
-    function updateSubmitButtonText(action) {
-        const actionTexts = {
-            'simplify': 'Simplify Document',
-            'summarize': 'Summarize Document',
-            'question': 'Get Answer'
-        };
-        
-        if (submitText) {
-            submitText.textContent = actionTexts[action] || 'Process Document';
-        }
-    }
-
-    function showLoadingState() {
-        if (submitBtn && submitText && loadingSpinner) {
-            submitBtn.disabled = true;
-            submitBtn.classList.add('loading');
-            submitText.textContent = 'Processing...';
-            loadingSpinner.classList.remove('d-none');
-        }
-    }
-
-    function showAlert(message, type = 'info') {
-        // Create alert element
-        const alertDiv = document.createElement('div');
-        alertDiv.className = `alert alert-${type === 'error' ? 'danger' : 'success'} alert-dismissible fade show`;
-        alertDiv.innerHTML = `
-            <i class="fas fa-${type === 'error' ? 'exclamation-triangle' : 'check-circle'} me-2"></i>
-            ${message}
-            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-        `;
-        
-        // Insert alert at the top of the container
-        const container = document.querySelector('.container');
-        if (container) {
-            container.insertBefore(alertDiv, container.firstChild);
-            alertDiv.scrollIntoView({ behavior: 'smooth' });
-        }
-    }
-
-    // File input change handler
-    const fileInput = document.getElementById('file');
-    if (fileInput) {
-        fileInput.addEventListener('change', function() {
-            const fileName = this.files[0]?.name;
-            if (fileName) {
-                // Update file input label or show file name
-                const fileInfo = this.nextElementSibling;
-                if (fileInfo && fileInfo.classList.contains('form-text')) {
-                    fileInfo.innerHTML = `
-                        <i class="fas fa-check-circle text-success me-1"></i>
-                        Selected: ${fileName}
-                    `;
+                // Also set signer name from typed input if in type mode
+                const typedText = document.getElementById('typedSignatureText');
+                if (typedText && typedText.value.trim()) {
+                    document.getElementById('signer_name').value = typedText.value.trim();
+                } else {
+                    document.getElementById('signer_name').value = 'Signed User';
                 }
             }
+
+            // Show loading spinner
+            if (loadingSpinner) loadingSpinner.classList.remove('d-none');
+            if (submitBtn) submitBtn.classList.add('loading');
+
+            // Schedule browser reminder if set
+            scheduleReminder();
         });
     }
 
-    // Auto-dismiss alerts after 5 seconds
-    setTimeout(() => {
-        const alerts = document.querySelectorAll('.alert');
-        alerts.forEach(alert => {
-            if (alert.querySelector('.btn-close')) {
-                const bsAlert = new bootstrap.Alert(alert);
-                bsAlert.close();
+    // =============================================
+    // BROWSER REMINDER NOTIFICATION
+    // =============================================
+    if (reminderInput) {
+        reminderInput.addEventListener('change', function () {
+            const val = this.value;
+            if (!val) {
+                if (reminderStatus) reminderStatus.style.display = 'none';
+                return;
             }
-        });
-    }, 5000);
 
-    // Smooth scrolling for anchor links
-    document.querySelectorAll('a[href^="#"]').forEach(anchor => {
-        anchor.addEventListener('click', function (e) {
-            e.preventDefault();
-            const target = document.querySelector(this.getAttribute('href'));
-            if (target) {
-                target.scrollIntoView({
-                    behavior: 'smooth',
-                    block: 'start'
+            const reminderDate = new Date(val);
+            const now = new Date();
+
+            if (reminderDate <= now) {
+                alert('Please choose a future date and time for the reminder.');
+                this.value = '';
+                return;
+            }
+
+            // Request notification permission
+            if ('Notification' in window) {
+                Notification.requestPermission().then(permission => {
+                    if (permission === 'granted') {
+                        if (reminderStatus) reminderStatus.style.display = 'block';
+                        if (reminderStatusText) {
+                            const formattedDate = reminderDate.toLocaleString('en-IN', {
+                                day: '2-digit', month: 'short', year: 'numeric',
+                                hour: '2-digit', minute: '2-digit'
+                            });
+                            reminderStatusText.textContent = `Reminder set for ${formattedDate}`;
+                        }
+                    } else {
+                        alert('Notification permission denied. Please allow notifications in browser settings.');
+                        this.value = '';
+                    }
                 });
+            } else {
+                alert('Your browser does not support notifications. Reminder cannot be set.');
+                this.value = '';
             }
         });
-    });
-
-    // Initialize tooltips if Bootstrap is available
-    if (typeof bootstrap !== 'undefined') {
-        const tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
-        tooltipTriggerList.map(function (tooltipTriggerEl) {
-            return new bootstrap.Tooltip(tooltipTriggerEl);
-        });
     }
+
+    function scheduleReminder() {
+        const reminderVal = document.getElementById('reminder_time')?.value;
+        if (!reminderVal) return;
+
+        const reminderDate = new Date(reminderVal);
+        const now = new Date();
+        const delay = reminderDate - now;
+
+        if (delay <= 0) return;
+        if (!('Notification' in window)) return;
+        if (Notification.permission !== 'granted') return;
+
+        const filename = document.getElementById('file')?.files[0]?.name || 'your document';
+
+        // Store reminder in localStorage so it survives page reload
+        const reminders = JSON.parse(localStorage.getItem('legalReminders') || '[]');
+        reminders.push({
+            time: reminderDate.toISOString(),
+            filename: filename,
+            message: `Reminder: Review "${filename}" — set via Legal Document Demystifier`
+        });
+        localStorage.setItem('legalReminders', JSON.stringify(reminders));
+
+        // Schedule in-tab notification if tab stays open
+        setTimeout(() => {
+            new Notification('Legal Document Reminder', {
+                body: `Time to review: ${filename}`,
+                icon: '/static/favicon.ico'
+            });
+        }, delay);
+    }
+
+    // Check pending reminders on page load (in case tab was reopened)
+    checkPendingReminders();
+
+    function checkPendingReminders() {
+        if (!('Notification' in window)) return;
+        if (Notification.permission !== 'granted') return;
+
+        const reminders = JSON.parse(localStorage.getItem('legalReminders') || '[]');
+        const now = new Date();
+        const remaining = [];
+
+        reminders.forEach(r => {
+            const t = new Date(r.time);
+            const delay = t - now;
+
+            if (delay <= 0) {
+                // Due already — fire immediately
+                new Notification('Legal Document Reminder (overdue)', {
+                    body: r.message
+                });
+            } else {
+                // Schedule
+                setTimeout(() => {
+                    new Notification('Legal Document Reminder', {
+                        body: r.message
+                    });
+                }, delay);
+                remaining.push(r);
+            }
+        });
+
+        localStorage.setItem('legalReminders', JSON.stringify(remaining));
+    }
+
 });
 
-// Global utility functions
-window.LegalDocApp = {
-    copyToClipboard: function(text) {
-        navigator.clipboard.writeText(text).then(() => {
-            this.showToast('Copied to clipboard!', 'success');
-        }).catch(() => {
-            this.showToast('Failed to copy to clipboard', 'error');
-        });
-    },
-    
-    showToast: function(message, type = 'info') {
-        // Simple toast implementation
-        const toast = document.createElement('div');
-        toast.className = `alert alert-${type === 'error' ? 'danger' : 'success'} position-fixed`;
-        toast.style.cssText = 'top: 20px; right: 20px; z-index: 9999; min-width: 300px;';
-        toast.innerHTML = `
-            <i class="fas fa-${type === 'error' ? 'exclamation-triangle' : 'check-circle'} me-2"></i>
-            ${message}
-        `;
-        
-        document.body.appendChild(toast);
-        
-        // Auto remove after 3 seconds
-        setTimeout(() => {
-            toast.remove();
-        }, 3000);
+// =============================================
+// CANVAS SIGNATURE — Draw Mode
+// =============================================
+let canvas, ctx;
+let isDrawing = false;
+let penColor = '#000000';
+let penSize  = 2;
+let drawHistory = []; // For undo
+
+function initCanvas() {
+    canvas = document.getElementById('signatureCanvas');
+    if (!canvas || canvas._initialized) return;
+    canvas._initialized = true;
+
+    ctx = canvas.getContext('2d');
+    ctx.strokeStyle = penColor;
+    ctx.lineWidth   = penSize;
+    ctx.lineCap     = 'round';
+    ctx.lineJoin    = 'round';
+
+    // Mouse events
+    canvas.addEventListener('mousedown',  startDraw);
+    canvas.addEventListener('mousemove',  draw);
+    canvas.addEventListener('mouseup',    endDraw);
+    canvas.addEventListener('mouseleave', endDraw);
+
+    // Touch events (mobile)
+    canvas.addEventListener('touchstart', e => { e.preventDefault(); startDraw(e.touches[0]); }, { passive: false });
+    canvas.addEventListener('touchmove',  e => { e.preventDefault(); draw(e.touches[0]);      }, { passive: false });
+    canvas.addEventListener('touchend',   endDraw);
+}
+
+function getPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width  / rect.width;
+    const scaleY = canvas.height / rect.height;
+    return {
+        x: (e.clientX - rect.left) * scaleX,
+        y: (e.clientY - rect.top)  * scaleY
+    };
+}
+
+function startDraw(e) {
+    isDrawing = true;
+    const pos = getPos(e);
+    ctx.beginPath();
+    ctx.moveTo(pos.x, pos.y);
+    // Save state for undo
+    drawHistory.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+}
+
+function draw(e) {
+    if (!isDrawing) return;
+    const pos = getPos(e);
+    ctx.lineTo(pos.x, pos.y);
+    ctx.stroke();
+}
+
+function endDraw() {
+    isDrawing = false;
+}
+
+function clearCanvas() {
+    if (!canvas) canvas = document.getElementById('signatureCanvas');
+    if (!ctx) ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawHistory = [];
+}
+
+function undoCanvas() {
+    if (!canvas) canvas = document.getElementById('signatureCanvas');
+    if (!ctx) ctx = canvas.getContext('2d');
+    if (drawHistory.length === 0) return;
+    const last = drawHistory.pop();
+    ctx.putImageData(last, 0, 0);
+}
+
+function updatePenColor(color) {
+    penColor = color;
+    if (ctx) ctx.strokeStyle = color;
+}
+
+function updatePenSize(size) {
+    penSize = parseInt(size);
+    if (ctx) ctx.lineWidth = penSize;
+}
+
+// =============================================
+// TYPED SIGNATURE — Type Mode
+// =============================================
+function renderTypedSignature(text) {
+    const canvas = document.getElementById('typedCanvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const font = document.getElementById('signatureFont')?.value || "'Dancing Script', cursive";
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    if (!text.trim()) return;
+
+    ctx.font        = `48px ${font}`;
+    ctx.fillStyle   = '#000000';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign   = 'center';
+    ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+}
+
+// =============================================
+// SWITCH SIGNATURE MODE
+// =============================================
+function switchSignatureMode(mode) {
+    const drawMode = document.getElementById('drawMode');
+    const typeMode = document.getElementById('typeMode');
+    const tabDraw  = document.getElementById('tab-draw');
+    const tabType  = document.getElementById('tab-type');
+
+    if (mode === 'draw') {
+        drawMode.style.display = 'block';
+        typeMode.style.display = 'none';
+        tabDraw.classList.add('active');
+        tabType.classList.remove('active');
+        initCanvas();
+    } else {
+        drawMode.style.display = 'none';
+        typeMode.style.display = 'block';
+        tabDraw.classList.remove('active');
+        tabType.classList.add('active');
     }
-};
+}
+
+// =============================================
+// CAPTURE SIGNATURE AS BASE64 PNG
+// =============================================
+function captureSignatureData() {
+    const drawMode = document.getElementById('drawMode');
+    const isDrawMode = drawMode && drawMode.style.display !== 'none';
+
+    if (isDrawMode) {
+        const c = document.getElementById('signatureCanvas');
+        if (!c) return null;
+        // Check if canvas is blank
+        const pixelData = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        const hasContent = Array.from(pixelData).some(v => v !== 0);
+        if (!hasContent) return null;
+        return c.toDataURL('image/png');
+    } else {
+        const c = document.getElementById('typedCanvas');
+        if (!c) return null;
+        const typedText = document.getElementById('typedSignatureText')?.value?.trim();
+        if (!typedText) return null;
+        return c.toDataURL('image/png');
+    }
+}

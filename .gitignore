@@ -64,3 +64,8 @@ uploads/
 .replit
 replit.nix
 .pythonlibs/
+.env
+venv/
+__pycache__/
+*.pyc
+.env

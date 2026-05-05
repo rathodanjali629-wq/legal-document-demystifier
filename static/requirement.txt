@@ -1,0 +1,5 @@
+flask==3.x.x
+google-genai
+PyPDF2
+werkzeug
+gunicorn
